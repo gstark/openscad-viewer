@@ -2,23 +2,44 @@
 
 # OpenSCAD Viewer
 
-Open a 3D model on macOS. Inspect the geometry in a native SwiftUI and Metal window.
-The viewer reads files and never writes to your model.
+OpenSCAD Viewer is a read-only 3D viewer for macOS built with SwiftUI and Metal.
+Edit a model in your preferred editor and save it. The viewer refreshes in the background
+and keeps the camera in place. Hold **Space** to compare the new model with the previous version.
 
-## Build
+## Get started
 
-Use macOS 14 or later with Xcode 16 or later. The build uses the macOS SDK and Swift Package Manager.
+Use a Mac with macOS 14 or later and Metal support.
+
+| File | What you need |
+| --- | --- |
+| `.stl` | The viewer opens binary and ASCII meshes directly. It treats coordinates as millimeters. |
+| `.scad` | Install [OpenSCAD](https://openscad.org/downloads.html) separately. The viewer uses it to render 3D models. |
+
+### Install with Homebrew
+
+On Apple silicon, install the viewer from [gstark/tap](https://github.com/gstark/homebrew-tap).
+
+```sh
+brew install --cask gstark/tap/openscad-viewer
+```
+
+You can also download the app from [GitHub Releases](https://github.com/gstark/openscad-viewer/releases/latest).
+Check the release notes for the signing and notarization status.
+
+### Build from source
+
+Install Xcode 16 or later. Run these commands from the project directory.
 
 ```sh
 /usr/bin/make app
 /usr/bin/open "build/OpenSCAD Viewer.app"
 ```
 
-Run `/usr/bin/make check` to build, lint, and test. The OpenSCAD integration tests run when the app can locate OpenSCAD.
-
 ## Open a model
 
-Drop a file on the window or press ⌘O. Use File → Open Recent to open a previous model.
+Drop a file on the window or press **⌘O**. Use **File → Open Recent** to reopen a model.
+Drag to orbit the model. Scroll or pinch to zoom at the pointer.
+Press **⌘1** to return to the isometric view.
 
 If OpenSCAD Viewer is not the default app for `.scad` files, it asks once at launch.
 Choose **Make Default** to open these files in the viewer from Finder.
@@ -26,22 +47,21 @@ Choose **Not Now** to defer the question until the next launch.
 Choose **Don’t Ask Again** to keep your current default and stop future prompts.
 This choice leaves the default app for `.stl` files unchanged.
 
-- The viewer reads binary and ASCII STL files directly. It interprets coordinates as millimeters.
-- For a SCAD file, the viewer runs the local OpenSCAD executable in the background. It checks Applications and the standard Homebrew paths. This build was tested with OpenSCAD 2026.10.11.
-- SCAD files open in **Preview**. Switch to **Solid** in the toolbar to inspect the final geometry.
-- Top-level 2D designs are unsupported.
-
 ## Preview and Solid
 
-**Preview** sets \`$preview=true\`. It shows reference parts that the design adds in this mode.
-The viewer reads face colors and opacity from OpenSCAD's OFF mesh export.
-For example, \`color("#364f6e", 0.2)\` gives the housing 20% opacity.
+SCAD files open in **Preview**. Switch to **Solid** in the toolbar to inspect the final geometry.
+The viewer looks for OpenSCAD in Applications and the standard Homebrew paths.
+It supports 3D models only. The tested OpenSCAD version is 2026.10.11.
+
+**Preview** sets `$preview=true`. It shows reference parts that the design adds in this mode.
+The viewer reads face colors and opacity from OpenSCAD's Object File Format (OFF) mesh export.
+For example, `color("#364f6e", 0.2)` gives the housing 20% opacity.
 The viewer draws more opaque parts first. It then blends the nearest back and front surfaces of each opacity layer.
 Parts with the same opacity can obscure one another.
 
-Preview requires an OpenSCAD build with color OFF export and the \`lazy-union\` feature.
+Preview requires an OpenSCAD build with color OFF export and the `lazy-union` feature.
 OpenSCAD can still merge parts inside a Boolean operation.
-The mesh export omits \`%\` background objects and \`#\` highlights.
+The mesh export omits `%` background objects and `#` highlights.
 
 **Solid** uses the final binary STL export. It shows the geometry without preview-only parts or colors.
 The camera stays in place when you switch modes. Use ⌘0 to fit the new geometry.
@@ -50,7 +70,7 @@ The camera stays in place when you switch modes. Use ⌘0 to fit the new geometr
 
 | Action | Control |
 | --- | --- |
-| Orbit 360° horizontally or vertically | Drag past the top or bottom to turn the model upside down |
+| Orbit 360° horizontally or vertically | Drag in any direction. Continue past the top or bottom to turn the model upside down. |
 | Pan | Control-drag, Shift-drag, or right-drag |
 | Zoom at the pointer | Scroll or pinch |
 | Fit the model | Double-click or press ⌘0 |
@@ -108,3 +128,27 @@ Save the corrected file to try again.
 The first load of each SCAD mode requires OpenSCAD evaluation. The two modes use separate entries in a local mesh cache of up to 512 MiB.
 The viewer checks file identity, size, and modification date for the source, dependencies, and executable.
 Use ⌘R after a change to fonts or library search paths that OpenSCAD did not report.
+
+## Build checks and releases
+
+Run `/usr/bin/make check` to build, lint, and test. Tests that require Metal or OpenSCAD
+run when the host provides those dependencies. The [GitHub Actions workflow](.github/workflows/ci.yml)
+also checks the release archive and cask on pushes to `main` and on pull requests.
+
+Run `/usr/bin/make package` to check the Apple silicon release build and cask locally with Homebrew.
+This command uses an ad hoc signature by default and does not upload anything.
+
+To publish, use a clean checkout of the current GitHub `main` commit on an Apple silicon Mac.
+The GitHub CLI and Git must have write access to the viewer repository and the tap.
+Use a Developer ID Application certificate. Set `SIGN_IDENTITY` to select a specific certificate.
+Set `NOTARY_PROFILE` to a saved notarytool keychain profile to notarize the app.
+Without a profile, the release is signed only. macOS can block it on first launch.
+
+Run `/usr/bin/make homebrew` to test, sign, and publish the release.
+The [release script](scripts/homebrew.sh) uploads a versioned ZIP to GitHub
+and updates the checksum in `gstark/homebrew-tap`.
+
+## License
+
+OpenSCAD Viewer is available under the [MIT License](LICENSE).
+Copyright © 2026 Gavin Stark.

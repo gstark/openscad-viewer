@@ -40,7 +40,7 @@ private func sample() throws -> Mesh {
   #expect(settings.passes(for: mesh).map(\.range) == [3..<6])
 }
 
-@Test func paperColorsAndCuts() throws {
+@Test(.enabled(if: hasMetal)) func paperColorsAndCuts() throws {
   let mesh = try sample()
   var camera = Camera()
   camera.fit(mesh)
@@ -71,7 +71,7 @@ private func sample() throws -> Mesh {
   #expect(throws: ViewerError.self) { try scene.paperImage(viewport: size, longEdge: 512) }
 }
 
-@Test @MainActor func previousAndPinnedViews() async throws {
+@Test(.enabled(if: hasMetal)) @MainActor func previousAndPinnedViews() async throws {
   let file = URL.temporaryDirectory.appending(path: UUID().uuidString + ".stl")
   defer { try? FileManager.default.removeItem(at: file) }
   let session = Session()

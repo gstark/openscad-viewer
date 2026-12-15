@@ -6,6 +6,8 @@ import simd
 
 @testable import Viewer
 
+let hasMetal = MTLCreateSystemDefaultDevice() != nil
+
 let ascii = """
   solid triangle
     facet normal 0 0 1
@@ -79,7 +81,7 @@ func continuousVerticalOrbit(direction: Float) {
   }
 }
 
-@Test @MainActor func dragModifiers() throws {
+@Test(.enabled(if: hasMetal)) @MainActor func dragModifiers() throws {
   let view = MetalView(
     frame: CGRect(x: 0, y: 0, width: 800, height: 600), device: MTLCreateSystemDefaultDevice())
   var camera = Camera()
@@ -104,7 +106,7 @@ func continuousVerticalOrbit(direction: Float) {
   #expect(camera.offset == shiftOffset * 2)
 }
 
-@Test func shaderLibrary() throws {
+@Test(.enabled(if: hasMetal)) func shaderLibrary() throws {
   let device = try #require(MTLCreateSystemDefaultDevice())
   let library = try device.makeLibrary(source: shaderSource, options: nil)
   #expect(library.functionNames.count == 4)
@@ -162,7 +164,7 @@ func openSCADIntegration() async throws {
   Issue.record("The viewer did not update after an atomic save.")
 }
 
-@Test @MainActor func liveReloadKeepsCameraAndValidMesh() async throws {
+@Test(.enabled(if: hasMetal)) @MainActor func liveReloadKeepsCameraAndValidMesh() async throws {
   let file = URL.temporaryDirectory.appending(path: UUID().uuidString + ".stl")
   defer { try? FileManager.default.removeItem(at: file) }
   let session = Session()
@@ -192,7 +194,7 @@ func openSCADIntegration() async throws {
   #expect(session.camera.radius != camera.radius)
 }
 
-@Test(.enabled(if: Loader().executable != nil))
+@Test(.enabled(if: hasMetal && Loader().executable != nil))
 @MainActor func reloadAfterCancellation() async throws {
   let source = URL.temporaryDirectory.appending(path: UUID().uuidString + ".scad")
   defer { try? FileManager.default.removeItem(at: source) }
@@ -231,7 +233,7 @@ func cancelEvaluation() async throws {
   await #expect(throws: CancellationError.self) { try await task.value }
 }
 
-@Test(.enabled(if: Loader().executable != nil))
+@Test(.enabled(if: hasMetal && Loader().executable != nil))
 @MainActor func failedIncludeRecovery() async throws {
   let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -254,7 +256,7 @@ func cancelEvaluation() async throws {
   }
 }
 
-@Test(.enabled(if: Loader().executable != nil))
+@Test(.enabled(if: hasMetal && Loader().executable != nil))
 @MainActor func automaticSCADRefresh() async throws {
   let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -328,7 +330,7 @@ func cancelEvaluation() async throws {
   }
 }
 
-@Test(.enabled(if: Loader().executable != nil))
+@Test(.enabled(if: hasMetal && Loader().executable != nil))
 @MainActor func ghostAndSolidModes() async throws {
   let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
