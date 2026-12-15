@@ -68,14 +68,12 @@ struct ViewerWindow: View {
         ToolbarItemGroup(placement: .navigation) {
           Button("Open", systemImage: "folder", action: session.chooseFile).help(
             "Open a model (⌘O)")
+          reloadButton
           if session.loading && session.mesh != nil {
             Button(action: session.cancel) {
               ProgressView().controlSize(.small).frame(width: 16, height: 16)
             }
             .accessibilityLabel("Cancel reload").help("Updating model. Cancel (⌘.)")
-          } else {
-            Button("Reload", systemImage: "arrow.clockwise", action: session.reload).help(
-              "Reload (⌘R)")
           }
         }
       }
@@ -103,6 +101,26 @@ struct ViewerWindow: View {
         }
       }
     }
+  }
+
+  private var reloadButton: some View {
+    let pending = session.needsReload
+    return Button(action: session.reload) {
+      HStack(spacing: 5) {
+        Image(systemName: "arrow.clockwise")
+        Text("Reload")
+      }
+      .fixedSize()
+      .foregroundStyle(pending ? Color.accentColor : Color.primary)
+      .overlay(alignment: .topTrailing) {
+        if pending {
+          Circle().fill(Color.accentColor).frame(width: 6, height: 6).offset(x: 6, y: -2)
+        }
+      }
+    }
+    .accessibilityLabel("Reload")
+    .accessibilityValue(pending ? "Refresh needed" : "")
+    .help(pending ? "Model changed. Reload from disk (⌘R)" : "Reload from disk (⌘R)")
   }
 
   private func information(_ mesh: Mesh) -> some View {

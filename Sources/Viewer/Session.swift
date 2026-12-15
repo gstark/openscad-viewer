@@ -39,6 +39,7 @@ final class Session {
   var edges = false
   var grid = true
   var loading = false
+  private(set) var needsReload = false
   var cached = false
   var message: String?
   var failed = false
@@ -62,6 +63,7 @@ final class Session {
     }
     if url != file {
       model = nil
+      needsReload = false
       camera = Camera(perspective: camera.perspective)
       mode = .preview
       displayedMode = nil
@@ -91,6 +93,7 @@ final class Session {
     url = nil
     message = nil
     loading = false
+    needsReload = false
   }
 
   func setView(_ preset: AnglePreset) {
@@ -116,6 +119,7 @@ final class Session {
         }
         displayedMode = selection
         model = prepared
+        needsReload = result.missingDependency
         cached = result.cached
         message = result.warning
         failed = false
@@ -132,6 +136,7 @@ final class Session {
         }
         if let displayedMode { mode = displayedMode }
         failed = true
+        needsReload = true
         message = error.localizedDescription
       }
       loading = false
@@ -149,6 +154,9 @@ final class Session {
         do {
           try await Task.sleep(for: .milliseconds(400))
           guard previous.contains(where: \.changed) else { continue }
+          await MainActor.run {
+            if !Task.isCancelled { self?.needsReload = true }
+          }
           repeat {
             previous = previous.map { FileStamp($0.url) }
             try await Task.sleep(for: .milliseconds(150))

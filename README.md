@@ -52,7 +52,7 @@ The camera stays in place when you switch modes. Use ⌘0 to fit the new geometr
 | Switch projection | ⌘P |
 | Show triangle edges | ⌘E |
 | Show the grid | ⌘G |
-| Force a fresh render | ⌘R |
+| Force a fresh render | Click Reload or press ⌘R |
 | Cancel a load | ⌘. |
 
 The lower bar shows the X, Y, and Z dimensions, triangle count, and projection.
@@ -61,6 +61,7 @@ The lower bar shows the X, Y, and Z dimensions, triangle count, and projection.
 
 The viewer refreshes automatically when you save the model or a dependency that OpenSCAD reports.
 It waits for a short pause between saves. You can orbit, pan, and zoom while the toolbar shows progress.
+**Reload** lights up when the viewer detects a change. The dot stays visible until the refresh succeeds.
 The new model keeps your current camera position. If the refresh fails, the last valid model stays visible.
 Save the corrected file to try again.
 

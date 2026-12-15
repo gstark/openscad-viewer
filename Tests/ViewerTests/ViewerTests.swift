@@ -153,6 +153,7 @@ func openSCADIntegration() async throws {
   try ascii.write(to: file, atomically: true, encoding: .utf8)
   session.open(file)
   try await waitFor { session.mesh != nil }
+  #expect(!session.needsReload)
   let id = session.mesh?.id
   session.camera.orbit([20, 10])
   session.camera.magnify(by: 3)
@@ -160,15 +161,44 @@ func openSCADIntegration() async throws {
   try "broken".write(to: file, atomically: true, encoding: .utf8)
   try await waitFor { session.failed }
   #expect(session.mesh?.id == id)
+  #expect(session.needsReload)
   try ascii.replacingOccurrences(of: "vertex 2", with: "vertex 5").write(
     to: file, atomically: true, encoding: .utf8)
   try await waitFor { session.mesh?.size.x == 6 }
   #expect(!session.failed)
+  #expect(!session.needsReload)
   #expect(session.camera == camera)
   #expect(!session.open(file.appendingPathExtension("png")))
   #expect(session.mesh?.size.x == 6)
   session.camera.fit(session.mesh)
   #expect(session.camera.radius != camera.radius)
+}
+
+@Test(.enabled(if: Loader().executable != nil))
+@MainActor func reloadAfterCancellation() async throws {
+  let source = URL.temporaryDirectory.appending(path: UUID().uuidString + ".scad")
+  defer { try? FileManager.default.removeItem(at: source) }
+  let session = Session()
+  defer { session.close() }
+  session.recent = [source]
+  try "cube(4);".write(to: source, atomically: true, encoding: .utf8)
+  session.open(source)
+  try await waitFor { session.mesh?.size.x == 4 }
+  #expect(!session.needsReload)
+  try "for(i=[1:500]) translate([i,0,0]) sphere(2);".write(
+    to: source, atomically: true, encoding: .utf8)
+  try await waitFor { session.loading }
+  #expect(session.needsReload)
+  session.cancel()
+  #expect(session.needsReload)
+  #expect(session.mesh?.size.x == 4)
+  try "cube(9);".write(to: source, atomically: true, encoding: .utf8)
+  session.reload()
+  #expect(session.loading)
+  #expect(session.needsReload)
+  try await waitFor { session.mesh?.size.x == 9 }
+  #expect(!session.needsReload)
+  #expect(!session.cached)
 }
 
 @Test(.enabled(if: Loader().executable != nil))
@@ -243,9 +273,11 @@ func cancelEvaluation() async throws {
   let complete = try #require(session.mesh)
   try FileManager.default.removeItem(at: part)
   try await waitFor { session.failed }
+  #expect(session.needsReload)
   #expect(session.mesh?.id == complete.id)
   try "width=8;".write(to: part, atomically: true, encoding: .utf8)
   try await waitFor { session.mesh?.size.x == 8 }
+  #expect(!session.needsReload)
   #expect(!session.failed)
   #expect(session.camera == camera)
 }
