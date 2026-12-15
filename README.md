@@ -44,18 +44,52 @@ The camera stays in place when you switch modes. Use ⌘0 to fit the new geometr
 
 | Action | Control |
 | --- | --- |
-| Orbit around the model | Drag |
+| Orbit 360° horizontally or vertically | Drag past the top or bottom to turn the model upside down |
 | Pan | Control-drag, Shift-drag, or right-drag |
 | Zoom at the pointer | Scroll or pinch |
 | Fit the model | Double-click or press ⌘0 |
 | Isometric, front, right, top, back, left, bottom | ⌘1 through ⌘7 |
-| Switch projection | ⌘P |
+| Switch projection | ⇧⌘P |
+| Show or close a section cut | ⌘K |
+| Hide the most transparent layer temporarily | Hold H |
+| Compare with the previous render or a pinned reference | Hold Space |
+| Print the visible model | ⌘P |
 | Show triangle edges | ⌘E |
 | Show the grid | ⌘G |
 | Force a fresh render | Click Reload or press ⌘R |
 | Cancel a load | ⌘. |
 
 The lower bar shows the X, Y, and Z dimensions, triangle count, and projection.
+
+## Sections and layers
+
+Click **Section** to cut through the model. Select X, Y, or Z.
+Move the slider or enter a position in millimeters. Click the arrows to show the other side.
+The plane stays at the same coordinate across reloads. The cut reveals the inside of the mesh.
+It does not add solid faces at the cut.
+
+Open **Layers** in a Preview with transparent geometry. Use the eye buttons to hide or show a group.
+Use the sliders to change opacity. Reset restores the original appearance.
+OpenSCAD supplies face colors and opacity. Parts with the same original opacity share a control.
+The section and layer controls update the view without running OpenSCAD.
+
+## Compare renders
+
+After a successful refresh, hold Space to see the previous render from the same camera position.
+Release Space to return. Use **Compare → Show Previous Render** to keep it on screen.
+The lower bar identifies the previous render or reference.
+
+Select **Compare → Pin as Reference** to keep the visible render across multiple saves.
+Only one reference stays in memory. Failed refreshes leave it intact.
+Comparisons use the same file and rendering mode. A pinned reference becomes available again
+when you return to its mode. Opening a different file clears the reference.
+
+## Print
+
+Choose **File → Print** to print the visible view or save a PDF.
+The viewer renders the current camera, section, layer visibility, colors, and edges on white.
+The page omits the grid, compass, and controls. The viewer trims empty space and centers the
+visible geometry on a single page. The print fits the paper and is not a scale drawing.
 
 ## Reload and cache
 

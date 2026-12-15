@@ -24,11 +24,55 @@ final class Session {
   private let loader = ModelLoader()
   private(set) var model: PreparedModel?
   var mesh: Mesh? { model?.mesh }
+  var section: SectionCut?
+  var layers = LayerSettings()
+  private var savedModel: PreparedModel?
+  private var savedMode: ModelMode?
+  private(set) var pinned = false
+  var compare = false
+  var holdingSpace = false
+  var reference: PreparedModel? {
+    guard savedMode == displayedMode, savedModel?.mesh.id != model?.mesh.id else { return nil }
+    return savedModel
+  }
+  var showingReference: Bool { reference != nil && (compare != holdingSpace) }
+  var preparingPrint = false
   var camera = Camera()
   private(set) var mode = ModelMode.preview
   private var displayedMode: ModelMode?
   var viewportSize = CGSize.zero
   var isSCAD: Bool { url?.pathExtension.lowercased() == "scad" }
+
+  func togglePin() {
+    if pinned {
+      clearReference()
+    } else if let visibleModel {
+      savedModel = visibleModel
+      savedMode = displayedMode
+      pinned = true
+    }
+  }
+
+  private func clearReference() {
+    savedModel = nil
+    savedMode = nil
+    pinned = false
+    compare = false
+    holdingSpace = false
+  }
+
+  private func show(_ prepared: PreparedModel, mode selection: ModelMode) {
+    if !pinned {
+      savedModel = displayedMode == selection ? model : nil
+      savedMode = selection
+    }
+    if displayedMode != selection || !pinned {
+      compare = false
+      holdingSpace = false
+    }
+    displayedMode = selection
+    model = prepared
+  }
 
   func select(_ selection: ModelMode) {
     guard isSCAD, let url, selection != mode else { return }
@@ -62,6 +106,9 @@ final class Session {
       return false
     }
     if url != file {
+      clearReference()
+      section = nil
+      layers = LayerSettings()
       model = nil
       needsReload = false
       camera = Camera(perspective: camera.perspective)
@@ -88,6 +135,7 @@ final class Session {
   func close() {
     job?.cancel()
     watcher?.cancel()
+    clearReference()
     model = nil
     displayedMode = nil
     url = nil
@@ -98,7 +146,7 @@ final class Session {
 
   func setView(_ preset: AnglePreset) {
     camera.angles = preset.angles
-    camera.fit(mesh)
+    camera.fit(visibleModel?.mesh)
   }
 
   private func load(_ file: URL, refresh: Bool = false) {
@@ -117,8 +165,7 @@ final class Session {
           camera.fit(result.mesh)
           if !result.mesh.layers.isEmpty { camera.frameAssembly(result.mesh, in: viewportSize) }
         }
-        displayedMode = selection
-        model = prepared
+        show(prepared, mode: selection)
         needsReload = result.missingDependency
         cached = result.cached
         message = result.warning

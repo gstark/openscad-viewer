@@ -5,6 +5,9 @@ struct ViewerApp: App {
   @State private var session = Session()
 
   var body: some Scene {
+    let hasModel = session.model != nil
+    let canPrint = hasModel && !session.preparingPrint
+    let sectionTitle = session.section == nil ? "Show Section" : "Hide Section"
     Window("OpenSCAD Viewer", id: "viewer") {
       ViewerWindow(session: session)
         .onOpenURL { session.open($0) }
@@ -15,7 +18,7 @@ struct ViewerApp: App {
         }
         .onDisappear { session.close() }
     }
-    .defaultSize(width: 1020, height: 720)
+    .defaultSize(width: 1200, height: 720)
     .commands {
       CommandGroup(replacing: .newItem) {
         Button("Open…", action: session.chooseFile).keyboardShortcut("o")
@@ -37,16 +40,24 @@ struct ViewerApp: App {
         )
         .disabled(session.url == nil)
       }
+      CommandGroup(replacing: .printItem) {
+        Button("Print…", action: session.printModel).keyboardShortcut("p")
+          .disabled(!canPrint)
+      }
       CommandGroup(after: .toolbar) {
         Group {
-          Button("Fit Model") { session.camera.fit(session.mesh) }.keyboardShortcut("0")
+          Button("Fit Model") { session.camera.fit(session.visibleModel?.mesh) }.keyboardShortcut(
+            "0")
           Button("Zoom In") { session.camera.magnify(by: 1.25) }.keyboardShortcut("=")
           Button("Zoom Out") { session.camera.magnify(by: 0.8) }.keyboardShortcut("-")
           Divider()
           Presets(session: session)
           Divider()
           DisplayOptions(session: session)
-        }.disabled(session.mesh == nil)
+          Button(sectionTitle, action: session.toggleSection).keyboardShortcut("k")
+          Divider()
+          CompareCommands(session: session)
+        }.disabled(!hasModel)
       }
     }
   }
@@ -65,7 +76,8 @@ struct Presets: View {
 struct DisplayOptions: View {
   @Bindable var session: Session
   var body: some View {
-    Toggle("Perspective", isOn: $session.camera.perspective).keyboardShortcut("p")
+    Toggle("Perspective", isOn: $session.camera.perspective)
+      .keyboardShortcut("p", modifiers: [.command, .shift])
     Toggle("Show Edges", isOn: $session.edges).keyboardShortcut("e")
     Toggle("Show Grid", isOn: $session.grid).keyboardShortcut("g")
   }

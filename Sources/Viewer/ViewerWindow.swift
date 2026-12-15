@@ -1,17 +1,51 @@
 import SwiftUI
 
+struct ToolbarLabelStyle: LabelStyle {
+  let showsTitles: Bool
+
+  func makeBody(configuration: Configuration) -> some View {
+    HStack(spacing: 5) {
+      configuration.icon
+      if showsTitles { configuration.title }
+    }
+    .fixedSize()
+  }
+}
+
 struct ViewerWindow: View {
   @Bindable var session: Session
   @State private var targeted = false
 
+  // Reserve space for the file name and tools that only appear for some models.
+  private var toolbarSpace: CGFloat {
+    let name = session.url?.lastPathComponent ?? ""
+    let titleWidth = (name as NSString).size(withAttributes: [
+      .font: NSFont.boldSystemFont(ofSize: 15)
+    ]).width
+    var space = session.viewportSize.width - titleWidth
+    if session.isSCAD { space -= 148 }
+    if session.visibleModel?.mesh.layers.isEmpty == false { space -= 86 }
+    if session.loading && session.mesh != nil { space -= 86 }
+    return space
+  }
+
   var body: some View {
     ZStack {
-      if let model = session.model {
-        Viewport(model: model, camera: $session.camera, edges: session.edges, grid: session.grid)
-          .overlay(alignment: .topTrailing) {
-            Compass(camera: session.camera).padding(18).allowsHitTesting(false)
+      if let model = session.visibleModel {
+        Viewport(
+          model: model, camera: $session.camera, style: session.renderStyle, session: session
+        )
+        .overlay(alignment: .topTrailing) {
+          Compass(camera: session.camera).padding(18).allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottom) {
+          VStack(spacing: 10) {
+            if let cut = session.section {
+              SectionBar(session: session, mesh: model.mesh, cut: cut)
+            }
+            information(model.mesh)
           }
-          .overlay(alignment: .bottom) { information(model.mesh) }
+        }
       } else if session.url == nil {
         Welcome(session: session)
       } else if !session.loading {
@@ -63,16 +97,31 @@ struct ViewerWindow: View {
       session.viewportSize = $0
     }
     .navigationTitle(session.url?.lastPathComponent ?? "OpenSCAD Viewer")
+    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+      session.holdingSpace = false
+      session.layers.hideShell = false
+    }
     .toolbar {
+      let space = toolbarSpace
+      let compactNavigation = session.viewportSize.width > 0 && session.viewportSize.width < 720
+      let viewing = ToolbarLabelStyle(showsTitles: space >= 780)
       if session.url != nil {
         ToolbarItemGroup(placement: .navigation) {
-          Button("Open", systemImage: "folder", action: session.chooseFile).help(
-            "Open a model (⌘O)")
+          if compactNavigation {
+            openButton.labelStyle(.iconOnly)
+          } else {
+            openButton.labelStyle(ToolbarLabelStyle(showsTitles: true))
+          }
           reloadButton
           if session.loading && session.mesh != nil {
             Button(action: session.cancel) {
-              ProgressView().controlSize(.small).frame(width: 16, height: 16)
+              Label {
+                Text("Cancel")
+              } icon: {
+                ProgressView().controlSize(.small).frame(width: 16, height: 16)
+              }
             }
+            .labelStyle(ToolbarLabelStyle(showsTitles: !compactNavigation))
             .accessibilityLabel("Cancel reload").help("Updating model. Cancel (⌘.)")
           }
         }
@@ -89,18 +138,24 @@ struct ViewerWindow: View {
         }
       }
       if session.mesh != nil {
+        InspectionTools(session: session, labels: ToolbarLabelStyle(showsTitles: space >= 640))
         ToolbarItemGroup {
           Menu("Camera", systemImage: "cube") { Presets(session: session) }
-            .help("Standard views")
+            .labelStyle(viewing).help("Standard views")
           Button("Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") {
-            session.camera.fit(session.mesh)
+            session.camera.fit(session.visibleModel?.mesh)
           }
-          .help("Fit model (⌘0)")
+          .labelStyle(viewing).help("Fit model (⌘0)")
           Menu("Display", systemImage: "slider.horizontal.3") { DisplayOptions(session: session) }
-            .help("Projection, edges and grid")
+            .labelStyle(viewing).help("Projection, edges and grid")
         }
       }
     }
+  }
+
+  private var openButton: some View {
+    Button("Open", systemImage: "folder", action: session.chooseFile)
+      .help("Open a model (⌘O)")
   }
 
   private var reloadButton: some View {
@@ -125,6 +180,10 @@ struct ViewerWindow: View {
 
   private func information(_ mesh: Mesh) -> some View {
     HStack(spacing: 14) {
+      if session.showingReference {
+        Text(session.pinned ? "Reference" : "Previous").bold().foregroundStyle(Color.accentColor)
+        Divider().frame(height: 13)
+      }
       Label(
         [mesh.size.x, mesh.size.y, mesh.size.z].map {
           $0.formatted(.number.precision(.fractionLength(0...2)))

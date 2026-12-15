@@ -7,17 +7,20 @@ let shaderSource = """
       float3x3 basis;
       float4 centerRadius;
       float2 scale;
-      float4 options; // perspective, dark, edges, grid
+      float4 options; // perspective, appearance (-1 paper, 0 light, 1 dark), edges, grid
+      float4 plane;
   };
 
-  struct Surface {
+  struct ClippedSurface {
       float4 position [[position]];
       float3 normal [[flat]];
       float3 barycentric;
       float4 material [[flat]];
+      float distance;
+      float clip [[clip_distance]] [1];
   };
 
-  vertex Surface modelVertex(uint id [[vertex_id]], device const float3 *points [[buffer(0)]],
+  vertex ClippedSurface modelVertex(uint id [[vertex_id]], device const float3 *points [[buffer(0)]],
                              constant View &view [[buffer(1)]], device const uchar4 *colors [[buffer(2)]]) {
       uint base = id - id % 3;
       float3 p = view.basis * ((points[id] - view.centerRadius.xyz) / view.centerRadius.w);
@@ -29,11 +32,22 @@ let shaderSource = """
       float2 xy = p.xy * view.scale;
       float3 bary = 0;
       bary[id % 3] = 1;
-      return {float4(xy, (1.002 - p.z) * 0.498, w), view.basis * normal, bary, float4(colors[id / 3]) / 255.0};
+      // Clip before rasterization so the depth-only and color passes agree.
+      float cut = dot(view.plane, float4(points[id], 1));
+      return {float4(xy, (1.002 - p.z) * 0.498, w), view.basis * normal, bary,
+              float4(colors[id / 3]) / 255.0, cut, {cut}};
   }
 
+  struct Surface {
+      float4 position [[position]];
+      float3 normal [[flat]];
+      float3 barycentric;
+      float4 material [[flat]];
+      float distance;
+  };
+
   fragment float4 modelFragment(Surface in [[stage_in]], bool front [[front_facing]],
-                                constant View &view [[buffer(1)]]) {
+                                constant View &view [[buffer(1)]], constant float &opacity [[buffer(2)]]) {
       float3 n = in.normal;
       if (!front) n = -n;
       float3 key = normalize(float3(-0.47, 0.82, 0.48));
@@ -42,7 +56,7 @@ let shaderSource = """
       if (in.material.a > 0) {
           color = in.material.rgb * (0.63 + 0.55 * diffuse);
           // Keep the silhouette of a dark transparent shell visible in Dark Mode.
-          color += view.options.y * 0.29 * pow(1.0 - in.material.a, 2.0);
+          color += max(view.options.y, 0.0) * 0.29 * pow(1.0 - opacity, 2.0);
       }
       color += 0.14 * pow(saturate(dot(n, normalize(key + float3(0,0,1)))), 18.0);
       color += float3(0.12,0.18,0.20) * pow(1.0 - saturate(n.z), 4.0);
@@ -50,7 +64,16 @@ let shaderSource = """
           float3 d = in.barycentric / max(fwidth(in.barycentric), 0.00001);
           color *= mix(0.36, 1.0, smoothstep(0.25, 1.45, min(d.x, min(d.y, d.z))));
       }
-      return float4(color, in.material.a > 0 ? in.material.a : 1.0);
+      if (view.options.y < 0) {
+          // Keep pale parts distinct from the white page while preserving their hue.
+          color *= min(1.0, 0.93 / max(0.001, max(color.r, max(color.g, color.b))));
+      }
+      if (any(view.plane.xyz != 0)) {
+          if (!front) color *= float3(0.84, 0.88, 0.93);
+          float line = in.distance / max(fwidth(in.distance), 1e-8);
+          color *= mix(0.32, 1.0, smoothstep(0.4, 1.6, line));
+      }
+      return float4(color, opacity);
   }
 
   struct Backdrop { float4 position [[position]]; float2 uv; };

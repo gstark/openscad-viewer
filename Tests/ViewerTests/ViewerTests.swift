@@ -6,7 +6,7 @@ import simd
 
 @testable import Viewer
 
-private let ascii = """
+let ascii = """
   solid triangle
     facet normal 0 0 1
       outer loop
@@ -59,6 +59,24 @@ private let ascii = """
   camera.fit()
   #expect(camera.offset == .zero)
   #expect(camera.angles == AnglePreset.front.angles)
+}
+
+@Test(arguments: [Float(1), Float(-1)])
+func continuousVerticalOrbit(direction: Float) {
+  var camera = Camera()
+  camera.angles = AnglePreset.front.angles
+  let quarterTurn = SIMD2<Float>(0, 225 * direction)
+  let worldUp = Point(0, 0, 1)
+  for _ in 0..<2 {
+    camera.orbit(quarterTurn)
+    #expect(abs((camera.basis * worldUp).z - direction) < 0.0001)
+    camera.orbit(quarterTurn)
+    #expect((camera.basis * worldUp).y < -0.9999)
+    camera.orbit(quarterTurn)
+    #expect(abs((camera.basis * worldUp).z + direction) < 0.0001)
+    camera.orbit(quarterTurn)
+    #expect(camera.angles == AnglePreset.front.angles)
+  }
 }
 
 @Test @MainActor func dragModifiers() throws {
@@ -136,7 +154,7 @@ func openSCADIntegration() async throws {
   await #expect(throws: ViewerError.self) { try await loader.load(source) }
 }
 
-@MainActor private func waitFor(_ ready: () -> Bool) async throws {
+@MainActor func waitFor(_ ready: () -> Bool) async throws {
   for _ in 0..<100 {
     if ready() { return }
     try await Task.sleep(for: .milliseconds(50))
@@ -339,14 +357,19 @@ func cancelEvaluation() async throws {
   #expect(preview.colors.contains(FaceColor(255, 0, 0, 198)))
   session.camera.orbit([5, 10])
   let camera = session.camera
+  session.togglePin()
+  session.layers.hideShell = true
+  #expect(session.layers.passes(for: preview).map(\.range) == [preview.layers[0]])
   session.select(.solid)
   try await waitFor { !session.loading }
+  #expect(session.reference == nil)
   let solid = try #require(session.mesh)
   #expect(solid.layers.isEmpty)
   #expect(solid.vertices.count == 36)
   #expect(session.camera == camera)
   session.select(.preview)
   try await waitFor { !session.loading }
+  #expect(session.reference?.mesh.id == preview.id)
   #expect(session.cached)
   #expect(session.mesh?.colors == preview.colors)
   #expect(session.mesh?.vertices == preview.vertices)

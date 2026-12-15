@@ -42,7 +42,7 @@ struct Camera: Equatable {
 
   mutating func orbit(_ delta: SIMD2<Float>) {
     angles.x = (angles.x - delta.x * 0.4).truncatingRemainder(dividingBy: 360)
-    angles.y = min(90, max(-90, angles.y + delta.y * 0.4))
+    angles.y = (angles.y + delta.y * 0.4).truncatingRemainder(dividingBy: 360)
   }
 
   mutating func pan(by translation: SIMD2<Float>) {
