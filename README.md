@@ -45,7 +45,7 @@ The camera stays in place when you switch modes. Use ⌘0 to fit the new geometr
 | Action | Control |
 | --- | --- |
 | Orbit around the model | Drag |
-| Pan | Shift-drag or right-drag |
+| Pan | Control-drag, Shift-drag, or right-drag |
 | Zoom at the pointer | Scroll or pinch |
 | Fit the model | Double-click or press ⌘0 |
 | Isometric, front, right, top, back, left, bottom | ⌘1 through ⌘7 |
@@ -59,8 +59,10 @@ The lower bar shows the X, Y, and Z dimensions, triangle count, and projection.
 
 ## Reload and cache
 
-Save a change in your editor. The viewer monitors the source and dependencies that OpenSCAD reports.
-It keeps the camera position and shows the last valid mesh if a reload fails.
+The viewer refreshes automatically when you save the model or a dependency that OpenSCAD reports.
+It waits for a short pause between saves. You can orbit, pan, and zoom while the toolbar shows progress.
+The new model keeps your current camera position. If the refresh fails, the last valid model stays visible.
+Save the corrected file to try again.
 
 The first load of each SCAD mode requires OpenSCAD evaluation. The two modes use separate entries in a local mesh cache of up to 512 MiB.
 The viewer checks file identity, size, and modification date for the source, dependencies, and executable.

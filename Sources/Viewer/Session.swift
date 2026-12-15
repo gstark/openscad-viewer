@@ -2,10 +2,28 @@ import AppKit
 import Observation
 import UniformTypeIdentifiers
 
+private actor ModelLoader {
+  func prepare(_ file: URL, mode: ModelMode, refresh: Bool) async throws -> (
+    LoadResult, PreparedModel
+  ) {
+    let loader = Loader(mode: mode)
+    while true {
+      try Task.checkCancellation()
+      let result = try await loader.load(file, refresh: refresh)
+      try Task.checkCancellation()
+      let model = try PreparedModel(result.mesh)
+      // A save can arrive during decoding or buffer creation, before the next watch cycle.
+      if !result.files.contains(where: \.changed) { return (result, model) }
+    }
+  }
+}
+
 @MainActor @Observable
 final class Session {
   var url: URL?
-  var mesh: Mesh?
+  private let loader = ModelLoader()
+  private(set) var model: PreparedModel?
+  var mesh: Mesh? { model?.mesh }
   var camera = Camera()
   private(set) var mode = ModelMode.preview
   private var displayedMode: ModelMode?
@@ -26,7 +44,7 @@ final class Session {
   var failed = false
   var recent = NSDocumentController.shared.recentDocumentURLs
   private var job: Task<Void, Never>?
-  private var watched: Set<URL> = []
+  private var watched: [FileStamp] = []
   private var watcher: Task<Void, Never>?
 
   func chooseFile() {
@@ -43,12 +61,12 @@ final class Session {
       return false
     }
     if url != file {
-      mesh = nil
+      model = nil
       camera = Camera(perspective: camera.perspective)
       mode = .preview
       displayedMode = nil
       url = file
-      watch([FileStamp(file)])
+      watch([], source: file)
     }
     load(file)
     return true
@@ -68,7 +86,7 @@ final class Session {
   func close() {
     job?.cancel()
     watcher?.cancel()
-    mesh = nil
+    model = nil
     displayedMode = nil
     url = nil
     message = nil
@@ -85,29 +103,32 @@ final class Session {
     loading = true
     message = nil
     let selection = mode
-    job = Task {
+    job = Task(priority: .utility) {
       do {
-        let result = try await Loader(mode: selection).load(file, refresh: refresh)
+        let (result, prepared) = try await loader.prepare(file, mode: selection, refresh: refresh)
         try Task.checkCancellation()
+        if mesh != nil, result.missingDependency, let warning = result.warning {
+          throw ViewerError(warning, files: result.files)
+        }
         if mesh == nil {
           camera.fit(result.mesh)
           if !result.mesh.layers.isEmpty { camera.frameAssembly(result.mesh, in: viewportSize) }
         }
         displayedMode = selection
-        mesh = result.mesh
+        model = prepared
         cached = result.cached
         message = result.warning
         failed = false
         watch(result.files)
-        if recent.first != file {
+        if !refresh, recent.first != file {
           NSDocumentController.shared.noteNewRecentDocumentURL(file)
           recent = NSDocumentController.shared.recentDocumentURLs
         }
       } catch {
         if Task.isCancelled { return }
         if let failure = error as? ViewerError, !failure.files.isEmpty {
-          let retained = watched.subtracting(failure.files.map(\.url))
-          watch(failure.files + retained.map(FileStamp.init))
+          let reported = Set(failure.files.map(\.url))
+          watch(failure.files + watched.filter { !reported.contains($0.url) })
         }
         if let displayedMode { mode = displayedMode }
         failed = true
@@ -118,20 +139,24 @@ final class Session {
   }
 
   // Compare paths rather than open descriptors so atomic saves and replacements work.
-  private func watch(_ files: [FileStamp]) {
+  private func watch(_ files: [FileStamp], source: URL? = nil) {
     watcher?.cancel()
-    watched = Set(files.map(\.url))
+    watched = files
     watcher = Task.detached(priority: .utility) { [weak self] in
       var previous = files
+      if let source { previous.append(FileStamp(source)) }
       while !Task.isCancelled {
         do {
-          try await Task.sleep(for: .milliseconds(650))
-          if previous.contains(where: \.changed) {
-            try await Task.sleep(for: .milliseconds(150))
+          try await Task.sleep(for: .milliseconds(400))
+          guard previous.contains(where: \.changed) else { continue }
+          repeat {
             previous = previous.map { FileStamp($0.url) }
-            await MainActor.run {
-              if !Task.isCancelled { self?.reload() }
-            }
+            try await Task.sleep(for: .milliseconds(150))
+          } while previous.contains(where: \.changed)
+          await MainActor.run { [previous] in
+            guard !Task.isCancelled else { return }
+            self?.watched = previous
+            self?.reload()
           }
         } catch { return }
       }

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Metal
 import Testing
@@ -58,6 +59,31 @@ private let ascii = """
   camera.fit()
   #expect(camera.offset == .zero)
   #expect(camera.angles == AnglePreset.front.angles)
+}
+
+@Test @MainActor func dragModifiers() throws {
+  let view = MetalView(
+    frame: CGRect(x: 0, y: 0, width: 800, height: 600), device: MTLCreateSystemDefaultDevice())
+  var camera = Camera()
+  view.onMove = { camera = $0 }
+  let drag = try #require(
+    CGEvent(
+      mouseEventSource: nil, mouseType: .leftMouseDragged,
+      mouseCursorPosition: .zero, mouseButton: .left))
+  drag.setIntegerValueField(.mouseEventDeltaX, value: 30)
+  drag.setIntegerValueField(.mouseEventDeltaY, value: 15)
+  drag.flags = .maskShift
+  view.mouseDragged(with: try #require(NSEvent(cgEvent: drag)))
+  let shiftOffset = camera.offset
+  #expect(shiftOffset != .zero)
+  drag.flags = .maskControl
+  view.mouseDragged(with: try #require(NSEvent(cgEvent: drag)))
+  #expect(camera.offset == shiftOffset * 2)
+  #expect(camera.angles == Camera().angles)
+  drag.flags = []
+  view.mouseDragged(with: try #require(NSEvent(cgEvent: drag)))
+  #expect(camera.angles != Camera().angles)
+  #expect(camera.offset == shiftOffset * 2)
 }
 
 @Test func shaderLibrary() throws {
@@ -178,6 +204,50 @@ func cancelEvaluation() async throws {
     try await waitFor { session.mesh?.size.x == Float(width) }
     #expect(!session.failed)
   }
+}
+
+@Test(.enabled(if: Loader().executable != nil))
+@MainActor func automaticSCADRefresh() async throws {
+  let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let source = folder.appending(path: "main.scad")
+  let library = folder.appending(path: "library.scad")
+  let part = folder.appending(path: "part size.scad")
+  let assembly = "use <library.scad>\ncube(1); part();"
+  try "width=3;".write(to: part, atomically: true, encoding: .utf8)
+  try "include <part size.scad>\nmodule part() { cube(width); }".write(
+    to: library, atomically: true, encoding: .utf8)
+  try assembly.write(to: source, atomically: true, encoding: .utf8)
+  let session = Session()
+  defer { session.close() }
+  session.recent = [source]
+  session.open(source)
+  try await waitFor { session.mesh?.size.x == 3 }
+  let original = try #require(session.mesh)
+
+  // Save again while OpenSCAD is still evaluating the first change.
+  try "for(i=[1:500]) translate([i,0,0]) sphere(2);".write(
+    to: source, atomically: true, encoding: .utf8)
+  try await waitFor { session.loading }
+  #expect(session.mesh?.id == original.id)
+  session.camera.orbit([24, 9])
+  session.camera.pan(by: [0.1, 0.2])
+  let camera = session.camera
+  try (assembly + " cube(4);").write(to: source, atomically: true, encoding: .utf8)
+  try await waitFor { session.mesh?.size.x == 4 }
+  for width in [5, 6, 7] {
+    try "width=\(width);".write(to: part, atomically: true, encoding: .utf8)
+  }
+  try await waitFor { session.mesh?.size.x == 7 }
+  let complete = try #require(session.mesh)
+  try FileManager.default.removeItem(at: part)
+  try await waitFor { session.failed }
+  #expect(session.mesh?.id == complete.id)
+  try "width=8;".write(to: part, atomically: true, encoding: .utf8)
+  try await waitFor { session.mesh?.size.x == 8 }
+  #expect(!session.failed)
+  #expect(session.camera == camera)
 }
 
 @Test func previewLayers() throws {

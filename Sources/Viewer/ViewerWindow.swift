@@ -6,12 +6,12 @@ struct ViewerWindow: View {
 
   var body: some View {
     ZStack {
-      if let mesh = session.mesh {
-        Viewport(mesh: mesh, camera: $session.camera, edges: session.edges, grid: session.grid)
+      if let model = session.model {
+        Viewport(model: model, camera: $session.camera, edges: session.edges, grid: session.grid)
           .overlay(alignment: .topTrailing) {
             Compass(camera: session.camera).padding(18).allowsHitTesting(false)
           }
-          .overlay(alignment: .bottom) { information(mesh) }
+          .overlay(alignment: .bottom) { information(model.mesh) }
       } else if session.url == nil {
         Welcome(session: session)
       } else if !session.loading {
@@ -24,13 +24,12 @@ struct ViewerWindow: View {
           Button("Open Another Model…", action: session.chooseFile)
         }
       }
-      if session.loading {
+      if session.loading && session.mesh == nil {
         HStack(spacing: 12) {
           ProgressView().controlSize(.small)
-          Text(session.mesh == nil ? "Loading model…" : "Updating model…")
+          Text("Loading model…")
           Button("Cancel", action: session.cancel)
         }.padding(12).background(.regularMaterial, in: Capsule())
-          .frame(maxHeight: .infinity, alignment: session.mesh == nil ? .center : .top).padding()
       } else if let message = session.message, session.mesh != nil {
         HStack(alignment: .top) {
           Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -69,8 +68,15 @@ struct ViewerWindow: View {
         ToolbarItemGroup(placement: .navigation) {
           Button("Open", systemImage: "folder", action: session.chooseFile).help(
             "Open a model (⌘O)")
-          Button("Reload", systemImage: "arrow.clockwise", action: session.reload).help(
-            "Reload (⌘R)")
+          if session.loading && session.mesh != nil {
+            Button(action: session.cancel) {
+              ProgressView().controlSize(.small).frame(width: 16, height: 16)
+            }
+            .accessibilityLabel("Cancel reload").help("Updating model. Cancel (⌘.)")
+          } else {
+            Button("Reload", systemImage: "arrow.clockwise", action: session.reload).help(
+              "Reload (⌘R)")
+          }
         }
       }
       if session.isSCAD {
@@ -119,7 +125,7 @@ struct ViewerWindow: View {
     )
     .help(
       (session.cached ? "Loaded from cache. " : "")
-        + "Drag to orbit. Shift-drag to pan. Pinch or scroll to zoom. Double-click to fit."
+        + "Drag to orbit. Shift-drag or Control-drag to pan. Pinch or scroll to zoom. Double-click to fit."
     )
     .padding(.bottom, 18)
   }

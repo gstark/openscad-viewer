@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import Darwin
 import Foundation
 
 struct FileStamp: Codable, Equatable, Sendable {
@@ -10,10 +11,18 @@ struct FileStamp: Codable, Equatable, Sendable {
 
   init(_ url: URL) {
     self.url = url
-    let info = try? FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path)
-    modified = info?[.modificationDate] as? Date
-    size = info?[.size] as? Int
-    inode = info?[.systemFileNumber] as? UInt64
+    // Follow symlinks without fetching extended attributes on every watch cycle.
+    var info = stat()
+    guard stat(url.path, &info) == 0 else {
+      modified = nil
+      size = nil
+      inode = nil
+      return
+    }
+    let time = info.st_mtimespec
+    modified = Date(timeIntervalSince1970: Double(time.tv_sec) + Double(time.tv_nsec) * 1e-9)
+    size = Int(info.st_size)
+    inode = info.st_ino
   }
 
   var changed: Bool { self != FileStamp(url) }
@@ -24,6 +33,11 @@ struct LoadResult: Sendable {
   let files: [FileStamp]
   var warning: String?
   var cached = false
+
+  var missingDependency: Bool {
+    guard let warning else { return false }
+    return warning.contains("Can't find include file") || warning.contains("Can't open library")
+  }
 }
 
 enum ModelMode: String, CaseIterable, Sendable {
@@ -146,6 +160,7 @@ struct Loader: Sendable {
     defer { try? handle.close() }
 
     let process = Process()
+    process.qualityOfService = .utility
     process.executableURL = tool
     process.currentDirectoryURL = url.deletingLastPathComponent()
     process.arguments = mode.arguments + ["-o", output.path, "-d", deps.path, url.path]
@@ -169,6 +184,7 @@ struct Loader: Sendable {
     let diagnostics = try check(process.terminationStatus, log, output, files)
     let data = try Data(contentsOf: output, options: .mappedIfSafe)
     let mesh = try mode.mesh(data)
+    try Task.checkCancellation()
     // Do not reuse partial results, or results from files saved during evaluation.
     let stable = files.allSatisfy { ($0.modified ?? .distantFuture) <= started }
     if diagnostics.isEmpty, !paths.isEmpty, !source.changed, stable {

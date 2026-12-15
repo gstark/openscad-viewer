@@ -1,20 +1,44 @@
 import MetalKit
 import SwiftUI
 
-struct Viewport: NSViewRepresentable {
+// The worker fills both buffers before publication. The renderer only reads them.
+struct PreparedModel: @unchecked Sendable {
+  private static let device = MTLCreateSystemDefaultDevice()
   let mesh: Mesh
+  fileprivate let vertices: MTLBuffer
+  fileprivate let materials: MTLBuffer
+
+  init(_ mesh: Mesh) throws {
+    guard let device = Self.device else { throw ViewerError("This viewer requires Metal.") }
+    func upload<Element>(_ values: [Element]) throws -> MTLBuffer {
+      try values.withUnsafeBytes { bytes in
+        guard let pointer = bytes.baseAddress, bytes.count <= device.maxBufferLength,
+          let buffer = device.makeBuffer(
+            bytes: pointer, length: bytes.count, options: .storageModeShared)
+        else { throw ViewerError("This model is too large for the graphics device.") }
+        return buffer
+      }
+    }
+    self.mesh = mesh
+    vertices = try upload(mesh.vertices)
+    materials = try upload(mesh.colors)
+  }
+}
+
+struct Viewport: NSViewRepresentable {
+  let model: PreparedModel
   @Binding var camera: Camera
   var edges: Bool
   var grid: Bool
   @Environment(\.colorScheme) private var colorScheme
 
   func makeNSView(context: Context) -> MetalView {
-    MetalView(frame: .zero, device: MTLCreateSystemDefaultDevice())
+    MetalView(frame: .zero, device: model.vertices.device)
   }
 
   func updateNSView(_ view: MetalView, context: Context) {
     view.onMove = { camera = $0 }
-    view.update(mesh, camera, edges, grid, colorScheme == .dark)
+    view.update(model, camera, edges, grid, colorScheme == .dark)
   }
 }
 
@@ -81,9 +105,7 @@ final class MetalView: MTKView {
   private static var sharedPipelines: Pipelines?
   private var pipelines: Pipelines?
   private let errorLabel = NSTextField(wrappingLabelWithString: "")
-  private var buffer: MTLBuffer?
-  private var materials: MTLBuffer?
-  private var mesh: Mesh?
+  private var model: PreparedModel?
   private var camera = Camera()
   private var options = SIMD4<Float>.zero
   var onMove: ((Camera) -> Void)?
@@ -101,7 +123,8 @@ final class MetalView: MTKView {
     errorLabel.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
     errorLabel.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.85).isActive =
       true
-    setAccessibilityLabel("Model. Drag to orbit, Shift-drag to pan, scroll or pinch to zoom.")
+    setAccessibilityLabel(
+      "Model. Drag to orbit. Shift-drag or Control-drag to pan. Scroll or pinch to zoom.")
     do {
       guard let device else { throw ViewerError("This viewer requires Metal.") }
       sampleCount = device.supportsTextureSampleCount(4) ? 4 : 1
@@ -118,39 +141,27 @@ final class MetalView: MTKView {
   @available(*, unavailable)
   required init(coder: NSCoder) { fatalError() }
 
-  func update(_ mesh: Mesh, _ camera: Camera, _ edges: Bool, _ grid: Bool, _ dark: Bool) {
+  func update(_ model: PreparedModel, _ camera: Camera, _ edges: Bool, _ grid: Bool, _ dark: Bool) {
     guard pipelines != nil else { return }
-    let gridStrength: Float = mesh.layers.isEmpty ? 1 : 0.2
+    let gridStrength: Float = model.mesh.layers.isEmpty ? 1 : 0.2
     let settings = SIMD4<Float>(
       camera.perspective ? 0.32 : 0, dark ? 1 : 0, edges ? 1 : 0, grid ? gridStrength : 0)
-    guard self.mesh?.id != mesh.id || camera != self.camera || settings != options else { return }
-    if self.mesh?.id != mesh.id {
-      buffer = upload(mesh.vertices)
-      materials = upload(mesh.colors)
-      errorLabel.stringValue = "This model is too large for the graphics device."
-      errorLabel.isHidden = buffer != nil && materials != nil
-      self.mesh = mesh
-    }
+    guard self.model?.mesh.id != model.mesh.id || camera != self.camera || settings != options
+    else { return }
+    self.model = model
     self.camera = camera
     options = settings
     needsDisplay = true
   }
 
-  private func upload<Element>(_ values: [Element]) -> MTLBuffer? {
-    values.withUnsafeBytes { bytes in
-      guard let pointer = bytes.baseAddress, let device, bytes.count <= device.maxBufferLength
-      else { return nil }
-      return device.makeBuffer(bytes: pointer, length: bytes.count, options: .storageModeShared)
-    }
-  }
-
   override func draw(_ dirtyRect: NSRect) {
-    guard let pipelines, let buffer, let materials, let mesh, drawableSize.width > 0,
+    guard let pipelines, let model, drawableSize.width > 0,
       drawableSize.height > 0,
       let pass = currentRenderPassDescriptor, let drawable = currentDrawable,
       let command = pipelines.queue.makeCommandBuffer(),
       let encoder = command.makeRenderCommandEncoder(descriptor: pass)
     else { return }
+    let mesh = model.mesh
     let size = SIMD2<Float>(Float(drawableSize.width), Float(drawableSize.height))
     let aspect = min(size.x, size.y) / size
     // Expand the depth range for edits without changing the orbit center or world scale.
@@ -167,8 +178,8 @@ final class MetalView: MTKView {
     encoder.setDepthStencilState(pipelines.depth)
     encoder.setFrontFacing(.counterClockwise)
     encoder.setRenderPipelineState(pipelines.surface)
-    encoder.setVertexBuffer(buffer, offset: 0, index: 0)
-    encoder.setVertexBuffer(materials, offset: 0, index: 2)
+    encoder.setVertexBuffer(model.vertices, offset: 0, index: 0)
+    encoder.setVertexBuffer(model.materials, offset: 0, index: 2)
     if mesh.opaqueCount > 0 {
       encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: mesh.opaqueCount)
     }
@@ -197,7 +208,7 @@ final class MetalView: MTKView {
 
   private func drag(_ event: NSEvent, pan: Bool) {
     let delta = SIMD2<Float>(Float(event.deltaX), Float(event.deltaY))
-    if pan || event.modifierFlags.contains(.shift) {
+    if pan || !event.modifierFlags.isDisjoint(with: [.shift, .control]) {
       camera.pan(by: delta * SIMD2(unit, -unit))
     } else {
       camera.orbit(delta)
@@ -218,7 +229,7 @@ final class MetalView: MTKView {
 
   override func mouseDown(with event: NSEvent) {
     if event.clickCount == 2 {
-      camera.fit(mesh)
+      camera.fit(model?.mesh)
       onMove?(camera)
       needsDisplay = true
     }
