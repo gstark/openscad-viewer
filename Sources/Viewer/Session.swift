@@ -3,10 +3,16 @@ import Observation
 import UniformTypeIdentifiers
 
 private actor ModelLoader {
-  func prepare(_ file: URL, mode: ModelMode, refresh: Bool) async throws -> (
-    LoadResult, PreparedModel
-  ) {
-    let loader = Loader(mode: mode)
+  func choices(_ file: URL, keeping selections: [String: String]) throws -> Customizer {
+    try Task.checkCancellation()
+    let data = try Data(contentsOf: file, options: .mappedIfSafe)
+    return Customizer(source: String(data: data, encoding: .utf8) ?? "", keeping: selections)
+  }
+
+  func prepare(
+    _ file: URL, mode: ModelMode, customizer: Customizer, refresh: Bool
+  ) async throws -> (LoadResult, PreparedModel) {
+    let loader = Loader(mode: mode, customizer: customizer)
     while true {
       try Task.checkCancellation()
       let result = try await loader.load(file, refresh: refresh)
@@ -40,6 +46,9 @@ final class Session {
   var camera = Camera()
   private(set) var mode = ModelMode.preview
   private var displayedMode: ModelMode?
+  private(set) var customizer = Customizer()
+  private var appliedChoices: [String: String] = [:]
+  var hasChoices: Bool { isSCAD && mode == .preview && !customizer.fields.isEmpty }
   var viewportSize = CGSize.zero
   var isSCAD: Bool { url?.pathExtension.lowercased() == "scad" }
 
@@ -62,6 +71,7 @@ final class Session {
   }
 
   private func show(_ prepared: PreparedModel, mode selection: ModelMode) {
+    if selection == .preview { appliedChoices = customizer.overrides }
     if !pinned {
       savedModel = displayedMode == selection ? model : nil
       savedMode = selection
@@ -77,6 +87,20 @@ final class Session {
   func select(_ selection: ModelMode) {
     guard isSCAD, let url, selection != mode else { return }
     mode = selection
+    load(url)
+  }
+
+  func choose(_ field: Customizer.Field, value: String) {
+    guard hasChoices, let url, customizer.fields.contains(field),
+      customizer.value(for: field) != value
+    else { return }
+    customizer.select(field, value: value)
+    load(url)
+  }
+
+  func resetChoices() {
+    guard hasChoices, let url, !customizer.overrides.isEmpty else { return }
+    customizer.restore([:])
     load(url)
   }
 
@@ -107,6 +131,8 @@ final class Session {
     }
     if url != file {
       clearReference()
+      customizer = Customizer()
+      appliedChoices = [:]
       section = nil
       layers = LayerSettings()
       model = nil
@@ -128,14 +154,22 @@ final class Session {
   func cancel() {
     job?.cancel()
     loading = false
-    if let displayedMode { mode = displayedMode }
+    restoreDisplayedOptions()
     if mesh == nil { close() }
+  }
+
+  private func restoreDisplayedOptions() {
+    guard let displayedMode else { return }
+    mode = displayedMode
+    customizer.restore(appliedChoices)
   }
 
   func close() {
     job?.cancel()
     watcher?.cancel()
     clearReference()
+    customizer = Customizer()
+    appliedChoices = [:]
     model = nil
     displayedMode = nil
     url = nil
@@ -156,7 +190,14 @@ final class Session {
     let selection = mode
     job = Task(priority: .utility) {
       do {
-        let (result, prepared) = try await loader.prepare(file, mode: selection, refresh: refresh)
+        try Task.checkCancellation()
+        if isSCAD && selection == .preview {
+          let choices = try await loader.choices(file, keeping: customizer.overrides)
+          try Task.checkCancellation()
+          customizer = choices
+        }
+        let (result, prepared) = try await loader.prepare(
+          file, mode: selection, customizer: customizer, refresh: refresh)
         try Task.checkCancellation()
         if mesh != nil, result.missingDependency, let warning = result.warning {
           throw ViewerError(warning, files: result.files)
@@ -181,7 +222,7 @@ final class Session {
           let reported = Set(failure.files.map(\.url))
           watch(failure.files + watched.filter { !reported.contains($0.url) })
         }
-        if let displayedMode { mode = displayedMode }
+        restoreDisplayedOptions()
         failed = true
         needsReload = true
         message = error.localizedDescription

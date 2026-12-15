@@ -61,8 +61,14 @@ enum ModelMode: String, CaseIterable, Sendable {
 
 struct Loader: Sendable {
   var mode: ModelMode = .preview
+  var customizer = Customizer()
   var cacheDirectory = URL.cachesDirectory.appending(path: "local.openscad.viewer")
   var executable: URL? = Self.locateOpenSCAD()
+
+  private var definitions: [String] {
+    guard mode == .preview else { return [] }
+    return customizer.overrides.map { "\($0.key)=\($0.value)" }.sorted()
+  }
 
   private static func locateOpenSCAD() -> URL? {
     let primary = "/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD"
@@ -124,10 +130,9 @@ struct Loader: Sendable {
       )
     }
     let libraryPath = ProcessInfo.processInfo.environment["OPENSCADPATH"] ?? ""
-    let key = SHA256.hash(
-      data: Data("\(mode.rawValue)\0\(url.path)\0\(executable.path)\0\(libraryPath)".utf8)
-    )
-    .map { String(format: "%02x", $0) }.joined()
+    let inputs = [mode.rawValue, url.path, executable.path, libraryPath] + definitions
+    let key = SHA256.hash(data: Data(inputs.joined(separator: "\0").utf8))
+      .map { String(format: "%02x", $0) }.joined()
     let cache = cacheDirectory.appending(path: key)
     if !refresh, let result = cachedResult(cache, source) { return result }
     while true {
@@ -163,7 +168,9 @@ struct Loader: Sendable {
     process.qualityOfService = .utility
     process.executableURL = tool
     process.currentDirectoryURL = url.deletingLastPathComponent()
-    process.arguments = mode.arguments + ["-o", output.path, "-d", deps.path, url.path]
+    process.arguments =
+      mode.arguments + definitions.flatMap { ["-D", $0] }
+      + ["-o", output.path, "-d", deps.path, url.path]
     process.standardError = handle
     process.standardOutput = handle
     let started = Date()

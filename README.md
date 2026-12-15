@@ -66,6 +66,22 @@ The mesh export omits `%` background objects and `#` highlights.
 **Solid** uses the final binary STL export. It shows the geometry without preview-only parts or colors.
 The camera stays in place when you switch modes. Use ⌘0 to fit the new geometry.
 
+## Customizer
+
+In **Preview**, click **Customizer** to see the choices that the model defines.
+For example, if a housing offers **View → Exploded**, select it to move the covers away
+from the housing. Use **Wiring** to change which wires appear. Press ⌘0 if a part moves
+outside the window.
+
+The viewer reads string and number lists and on/off switches from the main SCAD file
+above the first block of geometry or module code. It skips hidden settings, sliders,
+and free-form fields. The button appears only when the file has supported choices.
+
+Changing a choice renders the preview in the background. The viewer keeps the camera
+in place and remembers valid choices across saves. **Solid** ignores these choices.
+Click **Reset** to restore the file defaults. Closing the model or opening another file
+clears the choices. The viewer never writes them to the SCAD file.
+
 ## Inspect geometry
 
 | Action | Control |

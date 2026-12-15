@@ -15,6 +15,7 @@ struct ToolbarLabelStyle: LabelStyle {
 struct ViewerWindow: View {
   @Bindable var session: Session
   @State private var targeted = false
+  @State private var customizerOpen = false
 
   // Reserve space for the file name and tools that only appear for some models.
   private var toolbarSpace: CGFloat {
@@ -24,6 +25,7 @@ struct ViewerWindow: View {
     ]).width
     var space = session.viewportSize.width - titleWidth
     if session.isSCAD { space -= 148 }
+    if session.hasChoices { space -= 114 }
     if session.visibleModel?.mesh.layers.isEmpty == false { space -= 86 }
     if session.loading && session.mesh != nil { space -= 86 }
     return space
@@ -135,6 +137,16 @@ struct ViewerWindow: View {
           }
           .pickerStyle(.segmented).labelsHidden()
           .help("Preview shows colors and reference parts. Solid shows the final geometry.")
+        }
+      }
+      if session.hasChoices {
+        ToolbarItem {
+          Button("Customizer", systemImage: "switch.2") { customizerOpen.toggle() }
+            .labelStyle(ToolbarLabelStyle(showsTitles: space >= 540))
+            .help("Choose preview options defined by this model")
+            .popover(isPresented: $customizerOpen, arrowEdge: .bottom) {
+              CustomizerPanel(session: session)
+            }
         }
       }
       if session.mesh != nil {
