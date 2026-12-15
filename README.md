@@ -20,6 +20,12 @@ Run `/usr/bin/make check` to build, lint, and test. The OpenSCAD integration tes
 
 Drop a file on the window or press ⌘O. Use File → Open Recent to open a previous model.
 
+If OpenSCAD Viewer is not the default app for `.scad` files, it asks once at launch.
+Choose **Make Default** to open these files in the viewer from Finder.
+Choose **Not Now** to defer the question until the next launch.
+Choose **Don’t Ask Again** to keep your current default and stop future prompts.
+This choice leaves the default app for `.stl` files unchanged.
+
 - The viewer reads binary and ASCII STL files directly. It interprets coordinates as millimeters.
 - For a SCAD file, the viewer runs the local OpenSCAD executable in the background. It checks Applications and the standard Homebrew paths. This build was tested with OpenSCAD 2026.10.11.
 - SCAD files open in **Preview**. Switch to **Solid** in the toolbar to inspect the final geometry.

@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct ViewerApp: App {
   @State private var session = Session()
+  @State private var defaultAppOffer = DefaultAppOffer()
 
   var body: some Scene {
     let hasModel = session.model != nil
@@ -10,6 +11,7 @@ struct ViewerApp: App {
     let sectionTitle = session.section == nil ? "Show Section" : "Hide Section"
     Window("OpenSCAD Viewer", id: "viewer") {
       ViewerWindow(session: session)
+        .modifier(DefaultAppPrompt(offer: defaultAppOffer))
         .onOpenURL { session.open($0) }
         .onReceive(
           NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
