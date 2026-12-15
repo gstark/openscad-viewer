@@ -28,7 +28,7 @@ Check the release notes for the signing and notarization status.
 
 ### Build from source
 
-Install Xcode 16 or later. Run these commands from the project directory.
+Use Xcode 27.2, the version tested in CI. Run these commands from the project directory.
 
 ```sh
 /usr/bin/make app
